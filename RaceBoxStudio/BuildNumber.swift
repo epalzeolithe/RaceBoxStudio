@@ -1,4 +1,4 @@
-// Fichier géré automatiquement : le numéro est incrémenté à chaque build par la pré-action du schéma RaceBoxStudio.
+// Fichier géré automatiquement : le numéro est incrémenté quand les sources changent (Scripts/build-number.sh).
 enum BuildNumber {
     static let current = 132
 }

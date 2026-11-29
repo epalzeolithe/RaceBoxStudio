@@ -11,7 +11,7 @@
             ActionType = "Xcode.IDEStandardExecutionActionsCore.ExecutionActionType.ShellScriptAction">
             <ActionContent
                title = "Incr&#xe9;menter le num&#xe9;ro de build"
-               scriptText = "f=&quot;$PROJECT_DIR/RaceBoxStudio/BuildNumber.swift&quot;&#10;n=$(grep -o &apos;current = [0-9]*&apos; &quot;$f&quot; | grep -o &apos;[0-9]*$&apos;)&#10;sed -i &apos;&apos; &quot;s/current = [0-9]*/current = $((n + 1))/&quot; &quot;$f&quot;&#10;">
+               scriptText = "/bin/sh &quot;$PROJECT_DIR/Scripts/build-number.sh&quot;&#10;">
                <EnvironmentBuildable>
                   <BuildableReference
                      BuildableIdentifier = "primary"
