@@ -32,9 +32,6 @@ struct CommandResult: Equatable {
 /// Le boîtier n'accepte qu'un seul client : ferme l'app RaceBox du téléphone avant de t'y connecter.
 @Observable
 final class WatchRaceBoxLink: NSObject {
-    /// Instance unique, partagée par l'interface et les intentions du bouton Action.
-    static let shared = WatchRaceBoxLink()
-
     enum Connection: Equatable {
         case idle
         case searching
@@ -107,8 +104,8 @@ final class WatchRaceBoxLink: NSObject {
 
     // MARK: Connexion
 
-    /// Lance la recherche si on n'est ni connecté ni en cours de connexion.
-    func ensureConnected() {
+    /// Cherche un boîtier puis s'y connecte, uniquement à la demande (bouton « Connecter »).
+    func startConnecting() {
         guard connection == .idle, central.state == .poweredOn else { return }
         connection = .searching
         candidates.removeAll()
@@ -194,59 +191,6 @@ final class WatchRaceBoxLink: NSObject {
 
     func stopRecording() async {
         await runCommand(payload: RecordingConfig.stop, success: "Enregistrement arrêté", haptic: .stop)
-    }
-
-    /// Pour le bouton Action : se connecte si besoin, relit l'état réel du boîtier, puis
-    /// l'arrête s'il enregistre, le démarre sinon.
-    /// Renvoie `true` si la séance doit continuer, `false` si l'enregistrement est arrêté,
-    /// `nil` si l'état n'a pas pu être déterminé (rien n'a été envoyé).
-    func toggleRecordingWhenReady() async -> Bool? {
-        guard await waitUntilReady() else {
-            report("RaceBox introuvable : aucune action effectuée.", isError: true)
-            return nil
-        }
-        guard let isRecording = await readRecordingState() else {
-            report("État du RaceBox illisible : aucune action effectuée.", isError: true)
-            return nil
-        }
-        if isRecording {
-            await stopRecording()
-            // Si l'arrêt a échoué, le boîtier enregistre toujours : on garde la séance.
-            return memory?.isRecording == true
-        }
-        await startRecording()
-        return true
-    }
-
-    /// Relit l'état du boîtier ; `nil` si la lecture échoue (on ne se fie pas à une valeur périmée).
-    private func readRecordingState() async -> Bool? {
-        isBusy = true
-        defer { isBusy = false }
-        do {
-            try await refreshMemory()
-        } catch {
-            return nil
-        }
-        return memory?.isRecording
-    }
-
-    func stopRecordingWhenReady() async {
-        guard await waitUntilReady() else {
-            report("RaceBox introuvable : enregistrement non arrêté.", isError: true)
-            return
-        }
-        await stopRecording()
-    }
-
-    /// Relance la recherche tant qu'il le faut, jusqu'à 25 s.
-    private func waitUntilReady() async -> Bool {
-        let deadline = ContinuousClock.now + .seconds(25)
-        while ContinuousClock.now < deadline {
-            if isConnected, !isBusy { return true }
-            if connection == .idle { ensureConnected() }
-            try? await Task.sleep(for: .milliseconds(250))
-        }
-        return false
     }
 
     /// `haptic` : vibration propre au démarrage / à l'arrêt, reconnaissable sans regarder l'écran.
@@ -430,9 +374,7 @@ final class WatchRaceBoxLink: NSObject {
 extension WatchRaceBoxLink: CBCentralManagerDelegate, CBPeripheralDelegate {
     func centralManagerDidUpdateState(_ central: CBCentralManager) {
         bluetoothState = central.state
-        if central.state == .poweredOn {
-            ensureConnected()
-        } else if connection != .idle {
+        if central.state != .poweredOn, connection != .idle {
             failPending(WatchLinkError.disconnected)
             resetConnection()
         }

@@ -2,9 +2,7 @@ import SwiftUI
 import CoreBluetooth
 
 struct ContentView: View {
-    @State private var link = WatchRaceBoxLink.shared
-    @State private var workout = FlightWorkout.shared
-    @Environment(\.scenePhase) private var scenePhase
+    @State private var link = WatchRaceBoxLink()
 
     var body: some View {
         ScrollView {
@@ -15,7 +13,7 @@ struct ContentView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
 
                 if link.isConnected {
-                    StatusPanel(link: link, heartRate: workout.heartRate)
+                    StatusPanel(link: link)
                 }
 
                 if link.bluetoothState == .unauthorized {
@@ -37,12 +35,14 @@ struct ContentView: View {
                 }
 
                 if link.connection == .idle, link.bluetoothState == .poweredOn {
-                    Button("Rechercher") { link.ensureConnected() }
-                        .font(.footnote)
+                    Button { link.startConnecting() } label: {
+                        Label("Connecter", systemImage: "antenna.radiowaves.left.and.right")
+                            .frame(maxWidth: .infinity)
+                    }
                 }
 
                 if link.isConnected {
-                    // Libère le boîtier pour un autre appareil (Mac, téléphone). Il se reconnecte au retour dans l'app.
+                    // Libère le boîtier pour un autre appareil (Mac, téléphone). La reconnexion se fait avec « Connecter ».
                     Button(role: .destructive) {
                         link.disconnect()
                     } label: {
@@ -56,15 +56,6 @@ struct ContentView: View {
             .buttonStyle(.borderedProminent)
             .disabled(link.isBusy)
         }
-        // Enregistrement arrêté ailleurs (Mac, bouton du Micro, extinction auto) : on clôt la séance.
-        .onChange(of: link.memory?.isRecording) { old, new in
-            if old == true, new == false, workout.isActive {
-                Task { await workout.end() }
-            }
-        }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active { link.ensureConnected() }
-        }
     }
 
     /// Un seul bouton, selon l'état réel du RaceBox (relu régulièrement).
@@ -72,10 +63,7 @@ struct ContentView: View {
         if let memory = link.memory {
             if memory.isRecording {
                 Button {
-                    Task {
-                        await link.stopRecording()
-                        await workout.end()
-                    }
+                    Task { await link.stopRecording() }
                 } label: {
                     Label("Arrêter", systemImage: "stop.circle")
                         .frame(maxWidth: .infinity)
@@ -83,8 +71,6 @@ struct ContentView: View {
                 .tint(.red)
             } else {
                 Button {
-                    // La séance garde l'app active poignet baissé et arme le bouton Action pour l'arrêt.
-                    try? workout.start()
                     Task { await link.startRecording() }
                 } label: {
                     Label("Démarrer", systemImage: "record.circle")
@@ -140,20 +126,9 @@ struct ContentView: View {
 
 // MARK: - Infos du boîtier
 
-/// Cœur rose suivi de la valeur, compact pour tenir à droite de la batterie.
-private struct HeartLabelStyle: LabelStyle {
-    func makeBody(configuration: Configuration) -> some View {
-        HStack(spacing: 3) {
-            configuration.icon.foregroundStyle(.pink)
-            configuration.title
-        }
-    }
-}
-
 /// Résumé compact : enregistrement, batterie, mémoire, GPS.
 private struct StatusPanel: View {
     let link: WatchRaceBoxLink
-    let heartRate: Double?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
@@ -201,9 +176,9 @@ private struct StatusPanel: View {
         }
     }
 
-    /// Batterie (ou tension du Micro) à gauche, fréquence cardiaque de la séance à droite.
+    /// Batterie, ou tension d'entrée du Micro.
     @ViewBuilder private var powerRow: some View {
-        if link.power != nil || heartRate != nil {
+        if link.power != nil {
             HStack(spacing: 6) {
                 switch link.power {
                 case .battery(let percent, let charging):
@@ -220,12 +195,7 @@ private struct StatusPanel: View {
                 case nil:
                     EmptyView()
                 }
-                Spacer(minLength: 4)
-                if let heartRate {
-                    Label("\(Int(heartRate))", systemImage: "heart.fill")
-                        .labelStyle(HeartLabelStyle())
-                        .accessibilityLabel("\(Int(heartRate)) battements par minute")
-                }
+                Spacer(minLength: 0)
             }
         }
     }
