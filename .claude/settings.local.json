@@ -1,0 +1,7 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(cd /tmp/render && rm -rf T.app && mkdir -p T.app/Contents/MacOS T.app/Contents/Resources && cp scenetest T.app/Contents/MacOS/ && cp /Users/drax/Documents/Dev/RaceBoxStudio/RaceBoxStudio/CAP10.usdz T.app/Contents/Resources/ && printf '<?xml version=\"1.0\"?><plist version=\"1.0\"><dict><key>CFBundleExecutable</key><string>scenetest</string><key>CFBundleIdentifier</key><string>t.t</string></dict></plist>' > T.app/Contents/Info.plist\nB=T.app/Contents/MacOS/scenetest\n$B 90 0 0 0 9 0.01 east_top; $B 0 45 0 0 1 9 roll_back; $B 0 0 20 9 0 0.01 pitch_side)"
+    ]
+  }
+}

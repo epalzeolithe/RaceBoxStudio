@@ -161,12 +161,20 @@ struct ArchiveExplorerPane: View {
                         SessionRow(session: session)
                             .tag(session.id)
                             .contextMenu { actions(for: session) }
+                            #if !os(macOS)
+                            .swipeActions {
+                                Button("Supprimer…", systemImage: "trash") { pendingDeletion = session }
+                                    .tint(.red)
+                            }
+                            #endif
                     }
                 } footer: {
                     Text("\(sessions.count) vol(s) · \(ByteCountFormatter.string(fromByteCount: Int64(sessions.reduce(0) { $0 + $1.totalSize }), countStyle: .file))")
                 }
             }
+            #if os(macOS)
             .onDeleteCommand { if let selected { pendingDeletion = selected } }
+            #endif
         }
     }
 

@@ -11,6 +11,7 @@
     ],
   },
   "files": [
+    { "path": "RaceBoxStudio-iOS-Info.plist" },
     { "path": "RaceBoxWatch-Watch-App-Info.plist" },
     { "kind": "folder", "path": "RaceBoxStudio", "target-membership": [ "RaceBoxStudio" ] },
     { "kind": "folder", "path": "RaceBoxWatch Watch App", "target-membership": [ "RaceBoxWatch Watch App" ] },
@@ -48,6 +49,8 @@
         "ENABLE_USER_SCRIPT_SANDBOXING": "NO",
         "ENABLE_USER_SELECTED_FILES": "readonly",
         "GENERATE_INFOPLIST_FILE": "YES",
+        "INFOPLIST_FILE[sdk=iphoneos*]": "RaceBoxStudio-iOS-Info.plist",
+        "INFOPLIST_FILE[sdk=iphonesimulator*]": "RaceBoxStudio-iOS-Info.plist",
         "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "RaceBoxStudio se connecte en Bluetooth à votre RaceBox pour lire et modifier sa configuration.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",

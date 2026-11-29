@@ -98,6 +98,10 @@ struct ContentView: View {
                 break
             }
         }
+        // Le verrouillage automatique suspendrait l'app, donc le transfert : l'écran reste allumé pendant ce temps.
+        .onChange(of: link.isDownloading || link.eraseProgress != nil) { _, isTransferring in
+            UIApplication.shared.isIdleTimerDisabled = isTransferring
+        }
         #endif
         .alert("Fichier illisible", isPresented: Binding(get: { viewers.errorMessage != nil },
                                                          set: { if !$0 { viewers.errorMessage = nil } }),
@@ -743,10 +747,18 @@ private struct ConnectionPane: View {
         switch link.bluetoothState {
         case .poweredOn: "Activé"
         case .poweredOff: "Désactivé"
-        case .unauthorized: "Non autorisé (Réglages Système > Confidentialité)"
+        case .unauthorized: unauthorizedStatus
         case .unsupported: "Non pris en charge"
         default: "Initialisation…"
         }
+    }
+
+    private var unauthorizedStatus: String {
+        #if os(macOS)
+        "Non autorisé (Réglages Système > Confidentialité)"
+        #else
+        "Non autorisé (Réglages > Confidentialité et sécurité > Bluetooth)"
+        #endif
     }
 }
 
