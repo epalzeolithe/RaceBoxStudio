@@ -42,12 +42,20 @@ private enum Pane: Hashable, CaseIterable {
 
 struct ContentView: View {
     @State private var link = RaceBoxLink()
-    @State private var pane: Pane? = .connection
+    @State private var pane: Pane? = ContentView.initialPane
     @State private var viewers = ViewerStore()
     #if os(iOS)
     @State private var wasInBackground = false
     #endif
     @Environment(\.scenePhase) private var scenePhase
+
+    /// Sur iPhone, une sélection ouvrirait directement son volet : aucune, pour rester sur la page principale.
+    private static var initialPane: Pane? {
+        #if os(iOS)
+        if UIDevice.current.userInterfaceIdiom == .phone { return nil }
+        #endif
+        return .connection
+    }
 
     var body: some View {
         NavigationSplitView {
@@ -75,9 +83,9 @@ struct ContentView: View {
             }
         }
         .onChange(of: link.state) { _, new in
-            // On ne sort pas l'utilisateur d'une visionneuse ou des réglages.
+            // On ne sort pas l'utilisateur d'une visionneuse, des réglages ou de la page principale (iPhone).
             switch new {
-            case .connected where pane == .connection || pane == nil: pane = .device
+            case .connected where pane == .connection: pane = .device
             case .disconnected where [.device, .live, .recording].contains(pane): pane = .connection
             default: break
             }
