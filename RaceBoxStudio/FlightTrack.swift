@@ -127,6 +127,53 @@ nonisolated struct FlightTrack: Sendable {
     }
 }
 
+// MARK: - Axe de temps
+
+nonisolated enum TrackTimeBase {
+    /// Plus grand saut d'iTOW considéré comme un vrai écoulement de temps (au-delà des pauses comblées, 4 h).
+    private static let maxPlausibleGapMs = 4.0 * 3_600_000
+
+    /// Temps relatifs (s, 0 = premier échantillon) à partir des iTOW (ms, NaN = absent) et date UTC de t = 0.
+    ///
+    /// Au démarrage, avant synchronisation GPS, le boîtier compte l'iTOW depuis sa mise sous tension (quelques
+    /// secondes) puis saute à l'heure GPS de la semaine (plusieurs jours). Ce saut n'est pas du temps écoulé :
+    /// on le remplace par le pas nominal, sinon tout ce qui suit est décalé de plusieurs jours par rapport à
+    /// la date de départ. Un saut entre deux échantillons datés est mesuré sur leurs dates.
+    static func times(itowMs: [Double], dates: [Date?]) -> (times: [Double], start: Date?) {
+        let week = Double(RaceBoxSample.weekMilliseconds)
+        var deltas: [Double] = [0]
+        deltas.reserveCapacity(itowMs.count)
+        for i in itowMs.indices.dropFirst() {
+            var d = itowMs[i] - itowMs[i - 1]
+            if d < -week / 2 { d += week } // passage de semaine GPS
+            deltas.append(d)
+        }
+        let regular = deltas.dropFirst().filter { $0 > 0 && $0 <= 2000 }.sorted()
+        let step = regular.isEmpty ? 40 : regular[regular.count / 2]
+
+        var times: [Double] = []
+        times.reserveCapacity(itowMs.count)
+        var t = 0.0
+        for i in itowMs.indices {
+            if i > 0 {
+                var d = deltas[i]
+                if !d.isFinite || d <= 0 || d > maxPlausibleGapMs {
+                    if i < dates.count, let a = dates[i - 1], let b = dates[i], b > a {
+                        d = b.timeIntervalSince(a) * 1000
+                    } else {
+                        d = step
+                    }
+                }
+                t += d / 1000
+            }
+            times.append(t)
+        }
+        // Date de t = 0, déduite du premier échantillon daté.
+        let start = dates.indices.lazy.compactMap { i in dates[i].map { $0.addingTimeInterval(-times[i]) } }.first
+        return (times, start)
+    }
+}
+
 // MARK: - Géographie
 
 nonisolated enum Geo {
@@ -291,25 +338,24 @@ nonisolated enum CSVReader {
         var points: [TrackPoint] = []
         points.reserveCapacity(table.rows.count)
         var startDate: Date?
-        var firstItow = Double.nan
         var firstDate: Date?
+        var itowValues: [Double] = []
+        var rowDates: [Date?] = []
         for row in table.rows {
             let f = table.fields(of: row)
             func value(_ index: Int?) -> Double {
                 guard let index, index < f.count else { return .nan }
                 return Double(f[index].trimmingCharacters(in: .whitespaces)) ?? .nan
             }
+            let rowDate = date.flatMap { $0 < f.count ? parseDate(f[$0]) : nil }
+            rowDates.append(rowDate)
+            itowValues.append(value(itow))
             var time = Double(points.count) / 25 // à défaut : 25 Hz
-            if let itow, case let ms = value(itow), ms.isFinite {
-                if !firstItow.isFinite { firstItow = ms }
-                var delta = ms - firstItow
-                if delta < 0 { delta += 604_800_000 } // passage de semaine GPS
-                time = delta / 1000
-            } else if let date, date < f.count, let d = parseDate(f[date]) {
+            if let d = rowDate {
                 if firstDate == nil { firstDate = d }
                 time = d.timeIntervalSince(firstDate ?? d)
             }
-            if startDate == nil, let date, date < f.count { startDate = parseDate(f[date]) }
+            if startDate == nil { startDate = rowDate }
 
             var p = TrackPoint(id: row.id, time: time)
             p.latitude = value(lat)
@@ -330,6 +376,12 @@ nonisolated enum CSVReader {
             p.speedAcc = value(sAcc)
             p.headingAcc = value(headAcc)
             points.append(p)
+        }
+        // iTOW disponible : il fait foi pour le temps (en neutralisant le saut de synchronisation GPS au démarrage).
+        if itow != nil, itowValues.contains(where: \.isFinite) {
+            let timeBase = TrackTimeBase.times(itowMs: itowValues, dates: rowDates)
+            for i in points.indices { points[i].time = timeBase.times[i] }
+            startDate = timeBase.start
         }
         return FlightTrack(name: name, startDate: startDate, points: points)
     }
@@ -441,9 +493,9 @@ nonisolated enum GPXReader {
 extension RecordingSession {
     /// Trajectoire directement issue des échantillons, sans passer par un fichier.
     var track: FlightTrack {
-        let firstItow = samples.first.map { Int64($0.itow) } ?? 0
+        let timeBase = TrackTimeBase.times(itowMs: samples.map { Double($0.itow) }, dates: samples.map(\.date))
         let points = samples.enumerated().map { index, s in
-            var p = TrackPoint(id: index, time: Double(Int64(s.itow) - firstItow) / 1000)
+            var p = TrackPoint(id: index, time: timeBase.times[index])
             if s.hasValidPosition || s.isFilled {
                 p.latitude = s.latitude
                 p.longitude = s.longitude
@@ -465,7 +517,7 @@ extension RecordingSession {
             p.headingAcc = s.headingAccuracy
             return p
         }
-        return FlightTrack(name: title, startDate: startDate, points: points)
+        return FlightTrack(name: title, startDate: timeBase.start, points: points)
     }
 }
 
