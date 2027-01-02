@@ -7,7 +7,7 @@ import AppKit
 
 /// Visionneuse dans laquelle ouvrir un fichier.
 enum ExplorerTarget {
-    case csv, gpx, fusion, fgpx
+    case csv, gpx, fusion, fgpx, rbx
 }
 
 nonisolated struct ArchivedFile: Identifiable, Hashable, Sendable {
@@ -32,6 +32,8 @@ nonisolated struct ArchivedSession: Identifiable, Hashable, Sendable {
     var gpx: ArchivedFile? { files.first { $0.kind == "GPX" } }
     /// Fusion GNSS / IMU créée automatiquement après le téléchargement.
     var fgpx: ArchivedFile? { files.first { $0.kind == "FGPX" } }
+    /// Trames UBX brutes de la session.
+    var rbx: ArchivedFile? { files.first { $0.kind == "RBX" } }
     var totalSize: Int { files.reduce(0) { $0 + $1.size } }
     var modified: Date { files.map(\.modified).max() ?? .distantPast }
 
@@ -57,7 +59,7 @@ nonisolated enum ArchiveListing {
         let urls = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: keys,
                                                                   options: .skipsHiddenFiles)) ?? []
         var groups: [String: [ArchivedFile]] = [:]
-        for url in urls where ["csv", "gpx", "fgpx"].contains(url.pathExtension.lowercased()) {
+        for url in urls where ["csv", "gpx", "fgpx", "rbx"].contains(url.pathExtension.lowercased()) {
             let values = try? url.resourceValues(forKeys: Set(keys))
             groups[url.deletingPathExtension().lastPathComponent, default: []].append(
                 ArchivedFile(url: url, size: values?.fileSize ?? 0, modified: values?.contentModificationDate ?? .distantPast))
@@ -189,6 +191,9 @@ struct ArchiveExplorerPane: View {
         if let gpx = session.gpx {
             Button("Ouvrir la trajectoire GPX", systemImage: "rotate.3d") { open(gpx.url, .gpx) }
         }
+        if let rbx = session.rbx {
+            Button("Ouvrir les trames (.rbx)", systemImage: "waveform.path.ecg.rectangle") { open(rbx.url, .rbx) }
+        }
         #if os(macOS)
         Button("Afficher dans le Finder", systemImage: "magnifyingglass") {
             NSWorkspace.shared.activateFileViewerSelecting(session.files.map(\.url))
@@ -298,7 +303,7 @@ private struct SessionDetail: View {
             VStack(alignment: .leading, spacing: 2) {
                 ForEach(session.files) { file in
                     HStack(spacing: 6) {
-                        Image(systemName: file.isCSV ? "tablecells" : file.kind == "FGPX" ? "airplane" : "point.topleft.down.to.point.bottomright.curvepath")
+                        Image(systemName: file.isCSV ? "tablecells" : file.kind == "FGPX" ? "airplane" : file.kind == "RBX" ? "waveform.path.ecg.rectangle" : "point.topleft.down.to.point.bottomright.curvepath")
                             .foregroundStyle(.secondary)
                         Text(file.name).textSelection(.enabled)
                         Text("· \(ByteCountFormatter.string(fromByteCount: Int64(file.size), countStyle: .file)) · modifié \(file.modified.formatted(date: .abbreviated, time: .shortened))")
@@ -322,6 +327,9 @@ private struct SessionDetail: View {
         }
         if let gpx = session.gpx {
             Button("Trajectoire GPX", systemImage: "rotate.3d") { open(gpx.url, .gpx) }
+        }
+        if let rbx = session.rbx {
+            Button("Trames (.rbx)", systemImage: "waveform.path.ecg.rectangle") { open(rbx.url, .rbx) }
         }
         #if os(macOS)
         Button("Finder", systemImage: "magnifyingglass") {

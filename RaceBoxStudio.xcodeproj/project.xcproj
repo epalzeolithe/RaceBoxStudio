@@ -50,6 +50,7 @@
         "GENERATE_INFOPLIST_FILE": "YES",
         "INFOPLIST_FILE[sdk=iphoneos*]": "RaceBoxStudio-iOS-Info.plist",
         "INFOPLIST_FILE[sdk=iphonesimulator*]": "RaceBoxStudio-iOS-Info.plist",
+        "INFOPLIST_FILE[sdk=macosx*]": "RaceBoxStudio-macOS-Info.plist",
         "INFOPLIST_KEY_NSBluetoothAlwaysUsageDescription": "RaceBoxStudio se connecte en Bluetooth à votre RaceBox pour lire et modifier sa configuration.",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphoneos*]": "YES",
         "INFOPLIST_KEY_UIApplicationSceneManifest_Generation[sdk=iphonesimulator*]": "YES",

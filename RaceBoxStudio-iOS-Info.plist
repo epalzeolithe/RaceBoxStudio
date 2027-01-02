@@ -7,5 +7,16 @@
 	<true/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>RaceBoxStudio</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>raceboxstudio</string>
+			</array>
+		</dict>
+	</array>
 </dict>
 </plist>

@@ -158,6 +158,8 @@ final class RaceBoxLink: NSObject {
     @ObservationIgnored private var wantsScan = false
     @ObservationIgnored private var pendingServiceDiscoveries = 0
     @ObservationIgnored private var downloadBuffer: [RaceBoxSample] = []
+    /// Trame UBX brute de chaque échantillon de `downloadBuffer` (pour le fichier .rbx).
+    @ObservationIgnored private var downloadRaw: [[UInt8]] = []
     @ObservationIgnored private var lastDownloadActivity = Date()
     /// Indices de `downloadBuffer` où un message 0xFF 0x26 (démarrage / arrêt) a été reçu.
     @ObservationIgnored private var downloadBoundaries: Set<Int> = []
@@ -480,6 +482,7 @@ final class RaceBoxLink: NSObject {
             if status.isLocked { throw LinkError.memoryLocked }
 
             downloadBuffer = []
+            downloadRaw = []
             downloadBoundaries = []
             downloadedCount = 0
             downloadExpected = status.storedMessages
@@ -518,8 +521,9 @@ final class RaceBoxLink: NSObject {
             }
 
             downloadedCount = downloadBuffer.count
-            sessions = RecordingSession.split(downloadBuffer, boundaries: downloadBoundaries)
+            sessions = RecordingSession.split(downloadBuffer, boundaries: downloadBoundaries, raw: downloadRaw)
             downloadBuffer = []
+            downloadRaw = []
             downloadBoundaries = []
             addLog("Téléchargement terminé : \(downloadedCount) échantillons, \(sessions.count) session(s).")
             logPauses(sessions)
@@ -542,7 +546,7 @@ final class RaceBoxLink: NSObject {
                + " · \(added) échantillon(s) ajouté(s) (colonne « filled » du CSV).")
     }
 
-    /// Archive les sessions (CSV + GPX) dans Documents/RaceBoxStudio, hors du fil principal.
+    /// Archive les sessions (CSV + GPX + RBX) dans Documents/RaceBoxStudio, hors du fil principal.
     private func archiveSessions(_ sessions: [RecordingSession]) {
         Task { [weak self] in
             let report = await Task.detached(priority: .utility) { SessionArchive.archive(sessions) }.value
@@ -604,6 +608,7 @@ final class RaceBoxLink: NSObject {
     private func handleRecordedData(_ frame: UBXFrame) {
         guard let sample = RaceBoxSample(payload: frame.payload) else { return }
         downloadBuffer.append(sample)
+        downloadRaw.append(UBX.packet(cls: frame.cls, id: frame.id, payload: frame.payload))
         lastDownloadActivity = Date()
         if downloadBuffer.count % 250 == 0 { downloadedCount = downloadBuffer.count }
     }

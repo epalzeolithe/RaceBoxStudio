@@ -7,7 +7,7 @@ import UIKit
 
 /// Volets affichés dans la barre latérale.
 private enum Pane: Hashable, CaseIterable {
-    case connection, device, live, recording, data, settings, explorer, csvViewer, gpxViewer, fusionViewer
+    case connection, device, live, recording, data, settings, explorer, csvViewer, gpxViewer, fusionViewer, rbxViewer
 
     var title: String {
         switch self {
@@ -20,6 +20,7 @@ private enum Pane: Hashable, CaseIterable {
         case .csvViewer: "Visionneuse CSV"
         case .gpxViewer: "Trajectoire GPX"
         case .fusionViewer: "Fusion GNSS / IMU"
+        case .rbxViewer: "Trames RBX"
         case .explorer: "Explorer"
         }
     }
@@ -35,6 +36,7 @@ private enum Pane: Hashable, CaseIterable {
         case .csvViewer: "chart.xyaxis.line"
         case .gpxViewer: "rotate.3d"
         case .fusionViewer: "airplane"
+        case .rbxViewer: "waveform.path.ecg.rectangle"
         case .explorer: "folder"
         }
     }
@@ -73,6 +75,7 @@ struct ContentView: View {
                 ConsoleView(link: link)
             }
         }
+        .onOpenURL { handle($0) }
         // Une fois connecté on passe au boîtier ; à la déconnexion on revient à la connexion.
         // Vibration (iPhone) au démarrage et à l'arrêt de l'enregistrement, quelle qu'en soit l'origine.
         .sensoryFeedback(trigger: link.recordingStatus?.isRecording) { old, new in
@@ -127,6 +130,66 @@ struct ContentView: View {
         }
     }
 
+    /// Lancement par URL : `raceboxstudio://<action>`.
+    /// Volets : `device`, `live`, `recording`, `data`, `settings`, `explorer`, `csv`, `gpx`, `fusion`, `rbx`.
+    /// Actions : `connect` (recherche puis connexion), `scan`, `disconnect`.
+    /// Fichier : `open?file=<nom>` (dans Documents/RaceBoxStudio, .csv, .gpx, .fgpx ou .rbx).
+    /// Un fichier ouvert depuis l'extérieur (URL de fichier) s'ouvre dans la visionneuse correspondante.
+    private func handle(_ url: URL) {
+        if url.isFileURL {
+            open(file: url)
+            return
+        }
+        guard url.scheme?.lowercased() == "raceboxstudio" else { return }
+        let command = (url.host(percentEncoded: false) ?? url.pathComponents.dropFirst().first ?? "").lowercased()
+        let query = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        switch command {
+        case "connect", "scan":
+            pane = .connection
+            if link.state == .disconnected, !link.isScanning { link.startScanning() }
+        case "disconnect": link.disconnect()
+        case "open":
+            // Un nom seul : on n'ouvre que des fichiers de l'archive.
+            guard let name = query.first(where: { $0.name == "file" })?.value else { return }
+            Task {
+                // Accès au dossier hors du fil principal (autorisation Documents, iCloud).
+                let file = await Task.detached { () -> URL? in
+                    guard let folder = try? SessionArchive.folder() else { return nil }
+                    let file = folder.appending(path: (name as NSString).lastPathComponent)
+                    return FileManager.default.fileExists(atPath: file.path(percentEncoded: false)) ? file : nil
+                }.value
+                guard let file else {
+                    viewers.errorMessage = "Fichier introuvable dans Documents/RaceBoxStudio : \(name)"
+                    return
+                }
+                open(file: file)
+            }
+        case "device": pane = .device
+        case "live": pane = .live
+        case "recording": pane = .recording
+        case "data": pane = .data
+        case "settings": pane = .settings
+        case "explorer": pane = .explorer
+        case "csv": pane = .csvViewer
+        case "gpx": pane = .gpxViewer
+        case "fusion": pane = .fusionViewer
+        case "rbx": pane = .rbxViewer
+        default: viewers.errorMessage = "Commande inconnue : \(url.absoluteString)"
+        }
+    }
+
+    private func open(file: URL) {
+        Task {
+            switch file.pathExtension.lowercased() {
+            case "csv": await viewers.openCSV(file); pane = .csvViewer
+            case "gpx": await viewers.openGPX(file); pane = .gpxViewer
+            case "fgpx": await viewers.openFGPX(file); pane = .fusionViewer
+            case "rbx": await viewers.openRBX(file); pane = .rbxViewer
+            default: viewers.errorMessage = "Type de fichier non pris en charge : \(file.lastPathComponent)"
+            }
+        }
+    }
+
     @ViewBuilder private var detail: some View {
         switch pane {
         case .connection, nil:
@@ -142,6 +205,8 @@ struct ContentView: View {
             GPXViewerPane(store: viewers, sessions: link.sessions)
         case .fusionViewer:
             FusionViewerPane(store: viewers, sessions: link.sessions)
+        case .rbxViewer:
+            RBXViewerPane(store: viewers)
         case .explorer:
             ArchiveExplorerPane(archiveRevision: link.archiveRevision) { url, target in
                 Task {
@@ -158,6 +223,9 @@ struct ContentView: View {
                     case .fgpx:
                         await viewers.openFGPX(url)
                         pane = .fusionViewer
+                    case .rbx:
+                        await viewers.openRBX(url)
+                        pane = .rbxViewer
                     }
                 }
             }
@@ -191,23 +259,12 @@ private struct SidebarView: View {
         List(selection: $selection) {
             // `tag` plutôt que NavigationLink : le bouton de droite reste cliquable sans sélectionner la ligne.
             VStack(alignment: .leading, spacing: 2) {
-                HStack {
-                    Label {
-                        Text(Pane.connection.title).lineLimit(1).fixedSize()
-                    } icon: {
-                        Image(systemName: Pane.connection.systemImage)
-                            .foregroundStyle(link.state == .connected ? Color.green : Color.accentColor)
-                    }
-                    .layoutPriority(1)
-                    Spacer(minLength: 4)
-                    connectionButton
-                }
+                connectionButton
                 // Sur sa propre ligne : toute la largeur, sinon le % de batterie est tronqué sur iPad.
                 Text(connectionSummary)
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
-                    .padding(.leading, 30)
             }
             .tag(Pane.connection)
             Section(link.deviceName ?? "Boîtier") {
@@ -225,7 +282,7 @@ private struct SidebarView: View {
             }
             // Visionneuses : utilisables sans boîtier connecté.
             Section("Fichiers") {
-                ForEach([Pane.explorer, .csvViewer, .gpxViewer, .fusionViewer], id: \.self) { pane in
+                ForEach([Pane.explorer, .csvViewer, .gpxViewer, .fusionViewer, .rbxViewer], id: \.self) { pane in
                     NavigationLink(value: pane) {
                         Label(pane.title, systemImage: pane.systemImage)
                     }
@@ -262,31 +319,35 @@ private struct SidebarView: View {
     }
 
     /// Action principale selon l'état : connecter, rechercher, arrêter la recherche ou déconnecter.
+    private func action(_ title: String, _ icon: String, tint: Color, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) {
+            HStack(spacing: 8) {
+                Image(systemName: icon).frame(width: 16, height: 16)
+                Text(title)
+            }
+            .lineLimit(1)
+        }
+        .buttonStyle(RecordButtonStyle(isRecording: false, tint: tint))
+    }
+
     @ViewBuilder private var connectionButton: some View {
-        Group {
-            switch link.state {
-            case .connecting:
-                ProgressView().controlSize(.small)
-            case .connected:
-                Button("Déconnecter", role: .destructive) { link.disconnect() }
-            case .disconnected:
-                // Le RaceBox au meilleur signal, s'il y en a un à portée.
-                if let nearest = link.devices.filter(\.isRaceBox).max(by: { $0.rssi < $1.rssi }) {
-                    Button("Connecter") { Task { await link.connect(nearest) } }
-                        .help("Se connecter à \(nearest.name)")
-                } else if link.isScanning {
-                    Button("Arrêter") { link.stopScanning() }
-                } else {
-                    Button("Rechercher") { link.startScanning() }
-                        .disabled(link.bluetoothState != .poweredOn)
-                }
+        switch link.state {
+        case .connecting:
+            ProgressView().controlSize(.small).frame(maxWidth: .infinity)
+        case .connected:
+            action("Déconnecter", "bolt.slash", tint: .black) { link.disconnect() }
+        case .disconnected:
+            // Le RaceBox au meilleur signal, s'il y en a un à portée.
+            if let nearest = link.devices.filter(\.isRaceBox).max(by: { $0.rssi < $1.rssi }) {
+                action("Connecter", "bolt.fill", tint: .green) { Task { await link.connect(nearest) } }
+                    .help("Se connecter à \(nearest.name)")
+            } else if link.isScanning {
+                action("Arrêter", "stop.circle", tint: .gray) { link.stopScanning() }
+            } else {
+                action("Rechercher", "magnifyingglass", tint: .accentColor) { link.startScanning() }
+                    .disabled(link.bluetoothState != .poweredOn)
             }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
-        // Ne jamais couper le libellé du bouton sur deux lignes (barre latérale étroite de l'iPad).
-        .lineLimit(1)
-        .fixedSize()
     }
 
     private func isAvailable(_ pane: Pane) -> Bool {
@@ -1079,7 +1140,7 @@ private struct DataTab: View {
                     }
                 }
                 if !link.sessions.isEmpty {
-                    Text("Sessions téléchargées : archivées automatiquement (CSV, GPX, puis fusion GNSS / IMU en .fgpx) dans Documents/RaceBoxStudio.")
+                    Text("Sessions téléchargées : archivées automatiquement (CSV, GPX, RBX, puis fusion GNSS / IMU en .fgpx) dans Documents/RaceBoxStudio.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
                 ForEach(link.sessions) { session in

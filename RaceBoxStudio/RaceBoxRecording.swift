@@ -179,6 +179,9 @@ struct RecordingSession: Identifiable {
     let samples: [RaceBoxSample]
     /// Pauses comblées dans `samples` (les échantillons ajoutés ont `isFilled`).
     var pauses: [RecordingPause] = []
+    /// Trames UBX brutes (0xFF 0x21, en-tête et somme de contrôle compris) de la session, bout à bout :
+    /// contenu du fichier .rbx, rejouable plus tard avec `UBXParser`. Sans les échantillons ajoutés pour combler les pauses.
+    var rawFrames: [UInt8] = []
 
     /// Écart maximal entre deux échantillons d'une même session, en ms (25 Hz = 40 ms).
     private static let maxGap: Int64 = 5000
@@ -186,21 +189,28 @@ struct RecordingSession: Identifiable {
     /// `boundaries` : indices des échantillons qui suivent un message 0xFF 0x26 de démarrage ou d'arrêt.
     /// S'il y en a, ils font foi (une pause de filtre reste dans la même session) ;
     /// sinon (ancien firmware) on coupe sur les sauts de temps GPS.
-    static func split(_ samples: [RaceBoxSample], boundaries: Set<Int> = []) -> [RecordingSession] {
+    /// `raw` : trame UBX complète de chaque échantillon (même indices que `samples`), ou vide.
+    static func split(_ samples: [RaceBoxSample], boundaries: Set<Int> = [], raw: [[UInt8]] = []) -> [RecordingSession] {
         var sessions: [RecordingSession] = []
         var current: [RaceBoxSample] = []
+        var currentRaw: [UInt8] = []
+        func flush() {
+            var session = RecordingSession(samples: current)
+            session.rawFrames = currentRaw
+            sessions.append(session)
+            current = []
+            currentRaw = []
+        }
         for (index, sample) in samples.enumerated() {
             if let last = current.last {
                 let delta = Int64(sample.itow) - Int64(last.itow)
                 let cut = boundaries.isEmpty ? (delta < 0 || delta > maxGap) : boundaries.contains(index)
-                if cut {
-                    sessions.append(RecordingSession(samples: current))
-                    current = []
-                }
+                if cut { flush() }
             }
             current.append(sample)
+            if index < raw.count { currentRaw += raw[index] }
         }
-        if !current.isEmpty { sessions.append(RecordingSession(samples: current)) }
+        if !current.isEmpty { flush() }
         return sessions.map { $0.fillingPauses() }
     }
 
@@ -246,6 +256,7 @@ struct RecordingSession: Identifiable {
         guard !found.isEmpty else { return self }
         var filled = RecordingSession(samples: out)
         filled.pauses = found
+        filled.rawFrames = rawFrames
         return filled
     }
 

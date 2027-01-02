@@ -20,6 +20,8 @@ final class ViewerStore {
     private(set) var gpx: FlightTrack?
     /// Fusion relue dans un .fgpx : prioritaire dans la visionneuse Fusion jusqu'à l'ouverture d'un CSV ou d'une session.
     private(set) var fgpx: FGPXDocument?
+    /// Trames brutes d'un fichier .rbx.
+    private(set) var rbx: RBXDocument?
     private(set) var isLoading = false
     var errorMessage: String?
 
@@ -57,9 +59,27 @@ final class ViewerStore {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.deletingPathExtension().lastPathComponent
         do {
-            let data = try Data(contentsOf: url)
+            // Lecture du fichier hors du fil principal : un accès lent ou en attente d'autorisation (dossier Documents,
+            // iCloud) gèlerait l'interface.
             fgpx = try await Task.detached(priority: .userInitiated) {
-                try FGPXReader.read(String(decoding: data, as: UTF8.self), name: name)
+                let data = try Data(contentsOf: url)
+                return try FGPXReader.read(String(decoding: data, as: UTF8.self), name: name)
+            }.value
+        } catch {
+            errorMessage = error.localizedDescription
+        }
+    }
+
+    /// Ouvre un .rbx (trames UBX brutes) : décodage hors de l'acteur principal.
+    func openRBX(_ url: URL) async {
+        isLoading = true
+        defer { isLoading = false }
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let name = url.deletingPathExtension().lastPathComponent
+        do {
+            rbx = try await Task.detached(priority: .userInitiated) {
+                RBXDocument.read(try Data(contentsOf: url), name: name)
             }.value
         } catch {
             errorMessage = error.localizedDescription
@@ -142,8 +162,7 @@ final class ViewerStore {
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
         let name = url.deletingPathExtension().lastPathComponent
         do {
-            let data = try Data(contentsOf: url)
-            let value = try await Task.detached(priority: .userInitiated) { try parse(data, name) }.value
+            let value = try await Task.detached(priority: .userInitiated) { try parse(Data(contentsOf: url), name) }.value
             apply(value)
             remember(url, name: url.lastPathComponent, kind: kind)
         } catch {

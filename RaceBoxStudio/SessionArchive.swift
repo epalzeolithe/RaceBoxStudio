@@ -1,6 +1,6 @@
 import Foundation
 
-/// Archive automatique des sessions téléchargées : un CSV et un GPX par session dans Documents/RaceBoxStudio.
+/// Archive automatique des sessions téléchargées : un CSV, un GPX et un RBX (trames UBX brutes) par session dans Documents/RaceBoxStudio.
 nonisolated enum SessionArchive {
     struct Report: Sendable {
         var folder: URL?
@@ -47,9 +47,12 @@ nonisolated enum SessionArchive {
                 stem = "\(base)-\(suffix)"
             }
             report.stems[session.id] = stem
-            for (name, contents) in [(stem + ".csv", session.csv()), (stem + ".gpx", session.gpx())] {
+            var files: [(String, Data)] = [(stem + ".csv", Data(session.csv().utf8)),
+                                           (stem + ".gpx", Data(session.gpx().utf8))]
+            // Trames brutes pour pouvoir rejouer la session plus tard.
+            if !session.rawFrames.isEmpty { files.append((stem + ".rbx", Data(session.rawFrames))) }
+            for (name, data) in files {
                 let url = folder.appending(path: name)
-                let data = Data(contents.utf8)
                 if let size = try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize, size == data.count {
                     report.unchanged.append(name)
                     continue
